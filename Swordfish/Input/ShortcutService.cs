@@ -80,6 +80,7 @@ public class ShortcutService : IShortcutService, IDisposable
         _inputService.KeyReleased += OnKeyReleased;
         _inputService.Clicked += OnMouseClicked;
         _inputService.MouseReleased += OnMouseReleased;
+        _inputService.Scrolled += OnScrolled;
     }
 
     /// <inheritdoc/>
@@ -104,6 +105,7 @@ public class ShortcutService : IShortcutService, IDisposable
         _inputService.KeyReleased -= OnKeyReleased;
         _inputService.Clicked -= OnMouseClicked;
         _inputService.MouseReleased -= OnMouseReleased;
+        _inputService.Scrolled -= OnScrolled;
     }
 
     /// <inheritdoc/>
@@ -245,7 +247,12 @@ public class ShortcutService : IShortcutService, IDisposable
 
         bool triggerHeld = binding.IsKey
             ? _inputService.IsKeyHeld(binding.Key)
-            : _inputService.IsMouseHeld(binding.MouseButton);
+            : binding.MouseButton switch
+            {
+                MouseButton.WheelUp => _inputService.GetMouseScroll() > 0f,
+                MouseButton.WheelDown => _inputService.GetMouseScroll() < 0f,
+                _ => _inputService.IsMouseHeld(binding.MouseButton),
+            };
         if (!triggerHeld)
         {
             return false;
@@ -597,6 +604,44 @@ public class ShortcutService : IShortcutService, IDisposable
         }
 
         InvokeActions(actions, isRelease: true);
+    }
+
+    private void OnScrolled(object? sender, ScrolledEventArgs e)
+    {
+        if (e.Delta == 0f)
+        {
+            return;
+        }
+
+        MouseButton wheel = e.Delta > 0f ? MouseButton.WheelUp : MouseButton.WheelDown;
+        ShortcutModifiers modifiers = GetHeldModifiers(Key.None);
+
+        Action<ShortcutCaptureResult>? captureCallback = null;
+        ShortcutCaptureResult captureResult = default;
+        List<PressCandidate>? candidates = null;
+
+        lock (_sync)
+        {
+            if (_captureCallback != null)
+            {
+                captureCallback = _captureCallback;
+                _captureCallback = null;
+                _capturedModifierKey = Key.None;
+                captureResult = ShortcutCaptureResult.FromBinding(new ShortcutBinding(wheel, modifiers));
+            }
+            else
+            {
+                candidates = CollectPressCandidates(Key.None, wheel, modifiers);
+            }
+        }
+
+        if (captureCallback != null)
+        {
+            captureCallback.Invoke(captureResult);
+            return;
+        }
+
+        DispatchPressCandidates(candidates);
     }
 
     private List<PressCandidate>? CollectPressCandidates(Key key, MouseButton mouseButton, ShortcutModifiers modifiers)

@@ -484,4 +484,76 @@ public class ShortcutServiceTests
         Assert.False(shortcuts.IsCapturing);
         Assert.Equal(new ShortcutBinding(Key.Shift), result.Binding);
     }
+
+    [Fact]
+    public void ScrollWheelDispatchesDirectionalBindingsWithModifiers()
+    {
+        var input = new FakeInputService();
+        var shortcuts = new ShortcutService(input, NullLogger.Instance);
+        var upInvocations = 0;
+        var downInvocations = 0;
+        var altUpInvocations = 0;
+
+        shortcuts.RegisterShortcut(new Shortcut
+        {
+            Name = "Scroll up",
+            Category = "Test",
+            MouseButton = MouseButton.WheelUp,
+            IsEnabled = Shortcut.DefaultEnabled,
+            Action = () => upInvocations++,
+        });
+        shortcuts.RegisterShortcut(new Shortcut
+        {
+            Name = "Scroll down",
+            Category = "Test",
+            MouseButton = MouseButton.WheelDown,
+            IsEnabled = Shortcut.DefaultEnabled,
+            Action = () => downInvocations++,
+        });
+        shortcuts.RegisterShortcut(new Shortcut
+        {
+            Name = "Alt scroll up",
+            Category = "Test",
+            Modifiers = ShortcutModifiers.Alt,
+            MouseButton = MouseButton.WheelUp,
+            IsEnabled = Shortcut.DefaultEnabled,
+            Action = () => altUpInvocations++,
+        });
+
+        input.Scrolled?.Invoke(input, new ScrolledEventArgs(1f));
+        Assert.Equal(1, upInvocations);
+        Assert.Equal(0, downInvocations);
+
+        input.Scrolled?.Invoke(input, new ScrolledEventArgs(-1f));
+        Assert.Equal(1, upInvocations);
+        Assert.Equal(1, downInvocations);
+
+        input.HeldKeys.Add(Key.Alt);
+        input.Scrolled?.Invoke(input, new ScrolledEventArgs(1f));
+        Assert.Equal(1, upInvocations);
+        Assert.Equal(1, altUpInvocations);
+
+        input.HeldKeys.Remove(Key.Alt);
+        input.Scrolled?.Invoke(input, new ScrolledEventArgs(0f));
+        Assert.Equal(1, upInvocations);
+        Assert.Equal(1, downInvocations);
+    }
+
+    [Fact]
+    public void CaptureModeRecordsScrollWheelWithHeldModifiers()
+    {
+        var input = new FakeInputService();
+        var shortcuts = new ShortcutService(input, NullLogger.Instance);
+        ShortcutCaptureResult result = default;
+
+        shortcuts.BeginCapture(captured => result = captured);
+        input.HeldKeys.Add(Key.Control);
+        input.Scrolled?.Invoke(input, new ScrolledEventArgs(-1f));
+
+        Assert.False(shortcuts.IsCapturing);
+        Assert.False(result.Cancelled);
+        Assert.Equal(
+            new ShortcutBinding(MouseButton.WheelDown, ShortcutModifiers.Control),
+            result.Binding);
+    }
 }

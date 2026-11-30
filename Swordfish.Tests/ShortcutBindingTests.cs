@@ -49,6 +49,8 @@ public class ShortcutBindingTests
     [InlineData("Mouse.Left", Key.None, MouseButton.Left, ShortcutModifiers.None, "Mouse.Left", "LMB")]
     [InlineData("Shift+Mouse.Right", Key.None, MouseButton.Right, ShortcutModifiers.Shift, "Shift+Mouse.Right", "Shift+RMB")]
     [InlineData("Mouse.Middle", Key.None, MouseButton.Middle, ShortcutModifiers.None, "Mouse.Middle", "MMB")]
+    [InlineData("Mouse.WheelUp", Key.None, MouseButton.WheelUp, ShortcutModifiers.None, "Mouse.WheelUp", "Scroll Up")]
+    [InlineData("Alt+Mouse.WheelDown", Key.None, MouseButton.WheelDown, ShortcutModifiers.Alt, "Alt+Mouse.WheelDown", "Alt+Scroll Down")]
     public void ConfigStringRoundTripsAndFormatsDisplay(
         string input,
         Key expectedKey,

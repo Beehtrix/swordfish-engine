@@ -276,6 +276,8 @@ public readonly struct ShortcutBinding : IEquatable<ShortcutBinding>
             MouseButton.Left => "LMB",
             MouseButton.Right => "RMB",
             MouseButton.Middle => "MMB",
+            MouseButton.WheelUp => "Scroll Up",
+            MouseButton.WheelDown => "Scroll Down",
             _ => string.Empty,
         };
     }
