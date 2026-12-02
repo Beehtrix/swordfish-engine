@@ -9,5 +9,11 @@ vec4 vertex()
 
 vec4 fragment()
 {
+    // Guard against zero-alpha ghosts writing depth / feeding screen effects.
+    if (VertexColor.a <= 0.0)
+    {
+        discard;
+    }
+
     return VertexColor;
 }
