@@ -28,6 +28,10 @@ internal sealed class GLLineRenderer : IWorldSpaceRenderStage, ILineRenderer
     private readonly List<uint> _noDepthLineVertexCounts = [];
     private readonly List<float> _noDepthLineVertexData = [];
 
+    // Per-frame draw lists of visible lines only (reused to avoid allocation).
+    private readonly List<int> _visibleLineVertexOffsets = [];
+    private readonly List<uint> _visibleLineVertexCounts = [];
+
     private readonly GL _gl;
 
     public GLLineRenderer(
@@ -83,8 +87,8 @@ internal sealed class GLLineRenderer : IWorldSpaceRenderStage, ILineRenderer
 
         _vao.Bind();
 
-        int drawCalls = DrawLines(_vao, _linesLock, _lines, _lineVertexOffsets, _lineVertexCounts, _lineVertexData, true);
-        drawCalls += DrawLines(_vao, _noDepthLinesLock, _noDepthLines, _noDepthLineVertexOffsets, _noDepthLineVertexCounts, _noDepthLineVertexData, false);
+        int drawCalls = DrawLines(_vao, _linesLock, _lines, _lineVertexData, true);
+        drawCalls += DrawLines(_vao, _noDepthLinesLock, _noDepthLines, _noDepthLineVertexData, false);
 
         _gl.Disable(EnableCap.Blend);
         return drawCalls;
@@ -176,7 +180,7 @@ internal sealed class GLLineRenderer : IWorldSpaceRenderStage, ILineRenderer
         }
     }
 
-    private int DrawLines(VertexArrayObject<float> vao, object lockObject, List<Line> lines, List<int> vertexOffsets, List<uint> vertexCounts, List<float> vertexData, bool depthTest)
+    private int DrawLines(VertexArrayObject<float> vao, object lockObject, List<Line> lines, List<float> vertexData, bool depthTest)
     {
         lock (lockObject)
         {
@@ -207,11 +211,55 @@ internal sealed class GLLineRenderer : IWorldSpaceRenderStage, ILineRenderer
                 vertexData[n + 13] = line.Color.W;
             }
 
-            vao.VertexBufferObject.UpdateData(CollectionsMarshal.AsSpan(vertexData));
-            _gl.Set(EnableCap.DepthTest, depthTest);
-            _gl.MultiDrawArrays(PrimitiveType.Lines, CollectionsMarshal.AsSpan(vertexOffsets), CollectionsMarshal.AsSpan(vertexCounts), (uint)lines.Count);
+            // Skip hidden / alpha-zero lines so they never touch color, depth, or stencil.
+            if (CollectVisibleDraws(lines, _visibleLineVertexOffsets, _visibleLineVertexCounts) == 0)
+            {
+                return 0;
+            }
+
+            // Lines are blended overlays; never write depth so hide/show cannot leave SSAO/bloom ghosts.
+            _gl.GetBoolean(GetPName.DepthWritemask, out bool previousDepthMask);
+            _gl.DepthMask(false);
+            try
+            {
+                vao.VertexBufferObject.UpdateData(CollectionsMarshal.AsSpan(vertexData));
+                _gl.Set(EnableCap.DepthTest, depthTest);
+                _gl.MultiDrawArrays(
+                    PrimitiveType.Lines,
+                    CollectionsMarshal.AsSpan(_visibleLineVertexOffsets),
+                    CollectionsMarshal.AsSpan(_visibleLineVertexCounts),
+                    (uint)_visibleLineVertexCounts.Count
+                );
+            }
+            finally
+            {
+                _gl.DepthMask(previousDepthMask);
+            }
         }
 
         return 1;
+    }
+
+    /// <summary>
+    /// Builds MultiDrawArrays offsets/counts for lines that should contribute this frame.
+    /// Hidden lines stay allocated in the renderer lists so callers can toggle without dispose.
+    /// </summary>
+    internal static int CollectVisibleDraws(IReadOnlyList<Line> lines, List<int> offsets, List<uint> counts)
+    {
+        offsets.Clear();
+        counts.Clear();
+
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (!lines[i].ShouldDraw)
+            {
+                continue;
+            }
+
+            offsets.Add(i * 2);
+            counts.Add(2);
+        }
+
+        return counts.Count;
     }
 }
